@@ -1,0 +1,62 @@
+name: Radar on GitHub Pages
+
+on:
+  workflow_dispatch:
+  schedule:
+    - cron: '7,22,37,52 * * * *'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: radar-pages
+  cancel-in-progress: false
+
+jobs:
+  snapshot:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          repository: shesha27/Arbitrage_Radar
+          ref: refs/heads/main
+          path: radar
+          ssh-key: ${{ secrets.RADAR_SOURCE_KEY }}
+          persist-credentials: false
+      - uses: actions/setup-python@v6
+        with:
+          python-version: '3.12'
+      - name: Install Radar
+        run: python -m pip install ./radar/backend
+      - name: Build snapshot and site
+        shell: bash
+        run: |
+          mkdir -p _site
+          cp radar/frontend/src/index.html radar/frontend/src/radar.css radar/frontend/src/radar.js _site/
+          code=0
+          arbitrage-radar scan --live --route okx:bybit --route okx:binance \
+            --route binance:okx > _site/snapshot.json || code=$?
+          if [[ $code != 0 && $code != 2 ]]; then
+            exit "$code"
+          fi
+          python -m json.tool _site/snapshot.json /dev/null
+      - uses: actions/upload-pages-artifact@v4
+        with:
+          path: _site
+
+  deploy:
+    needs: snapshot
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - name: Publish
+        id: deployment
+        uses: actions/deploy-pages@v4
