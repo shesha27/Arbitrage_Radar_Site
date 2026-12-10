@@ -37,11 +37,25 @@ jobs:
           cp radar/frontend/src/index.html radar/frontend/src/radar.css radar/frontend/src/radar.js _site/
           code=0
           arbitrage-radar scan --live --route okx:bybit --route okx:binance \
-            --route binance:okx > _site/snapshot.json || code=$?
+            --route binance:okx --route kucoin:okx --route mexc:okx > _site/snapshot.json || code=$?
           if [[ $code != 0 && $code != 2 ]]; then
             exit "$code"
           fi
-          python -m json.tool _site/snapshot.json /dev/null
+          python - <<'PY'
+          import json
+          import os
+          from pathlib import Path
+
+          path = Path("_site/snapshot.json")
+          report = json.loads(path.read_text())
+          if report.get("mode") != "live" or not report.get("observed_at"):
+              raise ValueError("Expected a live scanner snapshot")
+          report["publication"] = {
+              "trigger": os.environ["GITHUB_EVENT_NAME"],
+              "run_id": os.environ["GITHUB_RUN_ID"],
+          }
+          path.write_text(json.dumps(report, separators=(",", ":")) + "\n")
+          PY
       - uses: actions/upload-pages-artifact@v4
         with:
           path: _site
